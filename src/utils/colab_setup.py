@@ -1,15 +1,23 @@
-import shutil, subprocess, tarfile
+"""Preparation d'une session : donnees, checkpoints et resultats.
+Le nom du fichier est historique : il fonctionne sur Colab, Kaggle et PC (voir env.py)."""
+import shutil, subprocess, sys, tarfile
 from pathlib import Path
+from src.utils.env import ckpt_dir, default_device, detect_env, storage_root
 
-DRIVE_ROOT = Path("/content/drive/MyDrive/sr_low_cost")
+ENV = detect_env()
+DRIVE_ROOT = storage_root()
 DATA_TAR = DRIVE_ROOT / "data" / "sr_data.tar"
-CKPT_DIR = DRIVE_ROOT / "checkpoints"
+CKPT_DIR = ckpt_dir()
 RESULTS_DIR = DRIVE_ROOT / "results"
 RAW = Path("data/raw")
 EXPECTED = {"DIV2K_train_HR": 400, "Set5": 5, "Set14": 14}
 
 
 def mount_drive():
+    """Monte Google Drive sur Colab ; ne fait rien ailleurs."""
+    if ENV != "colab":
+        print(f"Environnement {ENV} : pas de Drive a monter.")
+        return
     from google.colab import drive
     drive.mount("/content/drive")
 
@@ -21,10 +29,18 @@ def _complete(raw):
 
 
 def setup_data(raw=RAW):
-    """Restore the 400 DIV2K images + Set5 + Set14 from the Drive archive (~2 min)."""
+    """Colab: restore the images from the Drive archive (~2 min). Kaggle: download them.
+    PC: never downloads or deletes anything by itself."""
     raw = Path(raw)
     if _complete(raw):
         print("Data already present, nothing to do.")
+        return
+    if ENV == "local":
+        raise FileNotFoundError("Images absentes de data/raw. Pour les telecharger (3,5 Go) : python data/download.py")
+    if ENV == "kaggle":
+        subprocess.run([sys.executable, "data/download.py"], check=True)
+        (raw / "DIV2K_train_HR.zip").unlink(missing_ok=True)      # 3,5 Go liberes
+        assert _complete(raw), "Telechargement termine mais nombre d'images incorrect."
         return
     for d in EXPECTED:                                   # remove any partial leftovers
         shutil.rmtree(raw / d, ignore_errors=True)
@@ -70,9 +86,21 @@ def build_data_archive(raw=RAW):
     print("Archive OK:", got, "|", round(DATA_TAR.stat().st_size / 2**30, 2), "GB")
 
 
-def load_generator(name="edsr_lite_best", device="cuda"):
-    """Load a trained EDSR-lite or GAN generator from Drive. NO training involved."""
+def import_kaggle_checkpoints():
+    """Copie dans CKPT_DIR les .pth ajoutes en Input sur Kaggle ; ne fait rien ailleurs."""
+    CKPT_DIR.mkdir(parents=True, exist_ok=True)
+    if ENV == "kaggle":
+        for p in sorted(Path("/kaggle/input").rglob("*.pth")):
+            if not (CKPT_DIR / p.name).exists():
+                shutil.copy(p, CKPT_DIR)
+                print("checkpoint importe :", p.name)
+    print("checkpoints disponibles :", sorted(p.name for p in CKPT_DIR.glob("*.pth")))
+
+
+def load_generator(name="edsr_lite_best", device=None):
+    """Load a trained EDSR-lite or GAN generator from CKPT_DIR. NO training involved."""
     import torch
+    device = device or default_device()
     from src.models.edsr_lite import EDSRLite
     path = CKPT_DIR / f"{name}.pth"
     if not path.exists():
@@ -84,6 +112,9 @@ def load_generator(name="edsr_lite_best", device="cuda"):
 
 def sync_results_to_drive():
     """Run after producing tables/figures: a disconnect can't lose them anymore."""
+    if ENV != "colab":
+        print(f"Environnement {ENV} : resultats deja dans results/, rien a synchroniser.")
+        return
     for sub in ["tables", "figures", "hallucinations"]:
         src = Path("results") / sub
         if src.exists():
@@ -92,6 +123,8 @@ def sync_results_to_drive():
 
 
 def restore_results_from_drive():
+    if ENV != "colab":
+        return
     for sub in ["tables", "figures", "hallucinations"]:
         src = RESULTS_DIR / sub
         if src.exists():

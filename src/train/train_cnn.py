@@ -1,4 +1,4 @@
-import argparse, random, time, yaml
+import argparse, random, time
 from pathlib import Path
 import numpy as np, pandas as pd, torch
 from torch.utils.data import DataLoader
@@ -6,6 +6,7 @@ from src.data.dataset import SRDataset, SRTrainCached
 from src.models.edsr_lite import EDSRLite
 from src.eval.metrics import psnr
 from src.eval.evaluate import to_np
+from src.utils.env import load_config
 
 @torch.no_grad()
 def validate(model, ds, device):
@@ -17,7 +18,7 @@ def validate(model, ds, device):
     return float(np.mean(vals))
 
 def train(cfg_path="configs/cnn.yaml"):
-    cfg = yaml.safe_load(open(cfg_path))
+    cfg = load_config(cfg_path)
     random.seed(cfg["seed"]); np.random.seed(cfg["seed"]); torch.manual_seed(cfg["seed"])
     device = "cuda" if torch.cuda.is_available() else "cpu"
     raw = Path(cfg["raw_dir"]) / "DIV2K_train_HR"

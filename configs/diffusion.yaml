@@ -17,4 +17,4 @@ val_images: 8
 val_crop: 256
 val_steps: 10
 raw_dir: data/raw
-ckpt_dir: /content/drive/MyDrive/sr_low_cost/checkpoints
+ckpt_dir: auto        # dossier choisi par src/utils/env.py (Colab, Kaggle ou PC)

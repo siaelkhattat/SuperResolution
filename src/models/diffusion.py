@@ -1,5 +1,6 @@
 import math, torch, torch.nn as nn, torch.nn.functional as F
 from src.models.unet_diffusion import UNetLite
+from src.utils.env import default_device
 
 def cosine_alphas_cumprod(T, s=0.008):
     t = torch.arange(T + 1, dtype=torch.float64) / T
@@ -38,7 +39,8 @@ class DiffusionSR(nn.Module):
             x = ab_prev.sqrt() * x0 + (1 - ab_prev).sqrt() * eps      # DDIM, eta = 0
         return (cond + x0 / self.rs).clamp(0, 1)
 
-def load_diffusion_sr(path, steps=10, device="cuda"):
+def load_diffusion_sr(path, steps=10, device=None):
+    device = device or default_device()
     ck = torch.load(path, map_location=device)
     m = DiffusionSR(steps=steps, **ck["arch"])
     m.net.load_state_dict(ck["ema"]); m.to(device).eval()

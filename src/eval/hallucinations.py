@@ -84,7 +84,7 @@ def make_card(title, lr, hr_np, box, models, diff, device, path, tile_psnr=True)
     lr_np = to_np(lr)
     panels = {"LR (nearest)": up(lr_np)[y0:y0 + s, x0:x0 + s],
               "Bicubic": to_np(Bicubic(4)(lr[None])[0])[y0:y0 + s, x0:x0 + s]}
-    panels.update({k.upper() if k == "gan" else k.capitalize(): v[y0:y0 + s, x0:x0 + s] for k, v in outs.items()})
+    panels.update({LABELS.get(k, k): v[y0:y0 + s, x0:x0 + s] for k, v in outs.items()})
     panels["HR (truth)"] = hr_np[y0:y0 + s, x0:x0 + s]
     fig, ax = plt.subplots(2, 6, figsize=(18, 6.4))
     for j, (t, im) in enumerate(panels.items()):
@@ -99,9 +99,41 @@ def make_card(title, lr, hr_np, box, models, diff, device, path, tile_psnr=True)
     hy = rgb_to_y(hr_np[y0:y0 + s, x0:x0 + s])
     for j, k in enumerate(["edsr", "gan", "diffusion"]):
         err = np.abs(rgb_to_y(outs[k][y0:y0 + s, x0:x0 + s]) - hy)
-        ax[1, 2 + j].imshow(err, cmap="inferno", vmin=0, vmax=0.25); ax[1, 2 + j].set_title(f"|{k} - HR|", fontsize=10)
+        ax[1, 2 + j].imshow(err, cmap="inferno", vmin=0, vmax=0.25); ax[1, 2 + j].set_title(f"|{LABELS.get(k, k)} - HR|", fontsize=10)
     ax[1, 5].axis("off")
     for a in ax[1]: a.axis("off")
-    fig.suptitle(title, fontsize=11); plt.tight_layout()
+    fig.suptitle(title, fontsize=11); plt.tight_layout(h_pad=2.0)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(path, dpi=130); plt.close(fig)
+
+# ---------- résumé et choix automatique des zooms (notebook 06) ----------
+LABELS = {"edsr": "CNN", "gan": "GAN", "diffusion": "Diffusion"}
+
+
+def rates(df):
+    """Par jeu et par méthode : part des tuiles 64x64 classées « texture ajoutée » ou
+    « structure fausse » (règles simples de auto_type, pas une vérité absolue)."""
+    g = df.groupby(["dataset", "method"])
+    out = pd.DataFrame({
+        "n_tiles": g.size(),
+        "pct_texture_added": g["auto_type"].apply(lambda s: 100 * (s == "texture_added").mean()),
+        "pct_structure_wrong": g["auto_type"].apply(lambda s: 100 * (s == "structure_wrong").mean()),
+        "mean_corr_hf": g["corr"].mean(),
+        "mean_score": g["score"].mean(),
+    }).reset_index()
+    out["pct_flagged"] = out.pct_texture_added + out.pct_structure_wrong
+    return out.round(3)
+
+
+def pick_boxes(df, k=3, size=TILE):
+    """Les k tuiles (une par image) où GAN ET diffusion inventent le plus : zones de zoom
+    choisies par le calcul, pas à la main. Renvoie [(dataset, idx, (y, x, size)), ...]."""
+    if "joint" not in df:
+        df = mark_joint(df)
+    key = ["dataset", "image", "idx", "y", "x"]
+    gen = df[df.method.isin(["gan", "diffusion"])]
+    if gen.joint.any():                      # sinon : zones les plus suspectes, sans condition commune
+        gen = gen[gen.joint]
+    both = (gen.groupby(key).score.sum().sort_values(ascending=False).reset_index())
+    both = both.drop_duplicates(["dataset", "image"]).head(k)
+    return [(r.dataset, int(r.idx), (int(r.y), int(r.x), size)) for r in both.itertuples()]
