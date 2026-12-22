@@ -1,4 +1,4 @@
-import argparse, copy, math, random, time, yaml
+import argparse, math, random, time
 from pathlib import Path
 import numpy as np, pandas as pd, torch, torch.nn.functional as F
 from torch.utils.data import DataLoader
@@ -6,6 +6,7 @@ from src.data.dataset import SRDataset, SRTrainCached
 from src.models.diffusion import DiffusionSR, bicubic_up
 from src.eval.metrics import psnr, lpips_score
 from src.eval.evaluate import to_np
+from src.utils.env import load_config
 
 @torch.no_grad()
 def validate(ema_model, ds, device):
@@ -21,7 +22,7 @@ def infinite(loader):
         for b in loader: yield b
 
 def train(cfg_path="configs/diffusion.yaml"):
-    cfg = yaml.safe_load(open(cfg_path))
+    cfg = load_config(cfg_path)
     random.seed(cfg["seed"]); np.random.seed(cfg["seed"]); torch.manual_seed(cfg["seed"])
     device = "cuda"
     raw = Path(cfg["raw_dir"]) / "DIV2K_train_HR"
