@@ -109,13 +109,30 @@ def fit(img, max_side):
     return img.resize((max(1, round(img.width * r)), max(1, round(img.height * r))), Image.BICUBIC), True
 
 
-def make_test_pair(img, max_lr_side):
-    """Mode « tester la qualité » : l'image déposée sert de vérité, réduite 4 fois comme dans
-    l'évaluation du projet (PIL, bicubique). Renvoie (LR, HR)."""
-    hr, _ = fit(img, max_lr_side * 4)
-    w, h = hr.width - hr.width % 4, hr.height - hr.height % 4
-    hr = hr.crop((0, 0, w, h))
-    return hr.resize((w // 4, h // 4), Image.BICUBIC), hr
+def make_test_pair(img, max_lr_side, crop=None):
+    """Mode « tester la qualité » : la vérité (HR) est réduite 4 fois comme dans l'évaluation du
+    projet (PIL, bicubique), puis les méthodes la reconstruisent. Renvoie (LR, HR, zone).
+
+    Sans GPU (crop=True par défaut) : au lieu de réduire toute l'image, on découpe au centre une
+    ZONE en pleine résolution de max_lr_side × 4 pixels au plus (comme le recadrage central de
+    DIV2K_test_c512). Une image plus petite est gardée entière, jamais agrandie.
+    zone = {x, y, w, h, image: [largeur, hauteur], full: zone = image entière}.
+    Sur GPU (crop=False) : comportement d'origine, l'image entière est réduite si besoin (zone = None)."""
+    if crop is None:
+        crop = DEVICE != "cuda"
+    side = max_lr_side * 4
+    if crop:
+        w, h = min(img.width, side), min(img.height, side)
+        w, h = w - w % 4, h - h % 4
+        x, y = (img.width - w) // 2, (img.height - h) // 2
+        hr = img.crop((x, y, x + w, y + h))
+        zone = {"x": x, "y": y, "w": w, "h": h, "image": [img.width, img.height],
+                "full": img.width - w < 4 and img.height - h < 4}
+    else:
+        hr, _ = fit(img, side)
+        w, h = hr.width - hr.width % 4, hr.height - hr.height % 4
+        hr, zone = hr.crop((0, 0, w, h)), None
+    return hr.resize((w // 4, h // 4), Image.BICUBIC), hr, zone
 
 
 def metrics(sr, hr_img):

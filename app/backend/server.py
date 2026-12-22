@@ -93,9 +93,17 @@ def _process(job, img, keys, mode, steps, seed, want_unc):
         job["state"] = "running"
         max_side = min(inf.MAX_SIDE[k] for k in keys)
         if mode == "test":
-            lr, hr = inf.make_test_pair(img, max_side)
+            lr, hr, zone = inf.make_test_pair(img, max_side)   # même zone pour toutes les méthodes
             job["images"]["hr"] = img_png(hr)
-            if max(img.size) > max_side * 4:
+            job["zone"] = zone
+            if zone is not None:
+                if not zone["full"]:
+                    slow = min(keys, key=lambda k: inf.MAX_SIDE[k])
+                    job["notes"].append(f"zone testée : {zone['w']}×{zone['h']} px au centre de l'image "
+                                        f"{zone['image'][0]}×{zone['image'][1]} (départ x={zone['x']}, y={zone['y']}), "
+                                        f"en pleine résolution : sans GPU, {inf.ENGINES[slow]['name']} est limité "
+                                        f"à {max_side} px par côté pour la petite image")
+            elif max(img.size) > max_side * 4:
                 job["notes"].append(f"image réduite à {hr.width}×{hr.height} pour rester rapide sur {inf.DEVICE.upper()}")
         else:
             lr, reduced = inf.fit(img, max_side)
@@ -160,7 +168,7 @@ async def create_job(file: UploadFile = File(...), engines: str = Form("cnn"), m
     jid = uuid.uuid4().hex[:10]
     job = {"id": jid, "state": "queued", "progress": 0.0, "message": "En attente…", "created": time.time(),
            "filename": file.filename, "mode": mode, "engines": keys, "steps": steps, "seed": seed,
-           "results": [], "images": {}, "notes": [], "input": None}
+           "results": [], "images": {}, "notes": [], "input": None, "zone": None}
     jobs[jid] = job
     while len(jobs) > MAX_JOBS:
         jobs.popitem(last=False)

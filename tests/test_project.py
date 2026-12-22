@@ -213,6 +213,32 @@ class TestApp(unittest.TestCase):
         self.assertIn("psnr", job["results"][0]["metrics"])
         self.assertIn("hr", job["images"])
 
+    def test_zone_de_test_sans_gpu(self):
+        from app.backend import inference as inf
+        big = Image.fromarray(np.random.default_rng(1).integers(0, 255, (800, 1000, 3), dtype=np.uint8))
+        lr, hr, z = inf.make_test_pair(big, 96, crop=True)               # limite de la diffusion sur CPU
+        self.assertEqual((hr.size, lr.size), ((384, 384), (96, 96)))
+        self.assertEqual((z["x"], z["y"], z["w"], z["h"], z["full"]), (308, 208, 384, 384, False))
+        self.assertEqual(hr.tobytes(), big.crop((308, 208, 692, 592)).tobytes())   # pleine résolution, pas réduite
+        lr, hr, z = inf.make_test_pair(big.crop((0, 0, 202, 150)), 96, crop=True)  # plus petite que la zone
+        self.assertEqual((hr.size, lr.size, z["full"]), ((200, 148), (50, 37), True))
+        lr, hr, z = inf.make_test_pair(big, 96, crop=False)              # GPU : comportement d'origine
+        self.assertEqual((hr.size, z), ((384, 304), None))
+        old = dict(inf.MAX_SIDE)
+        inf.MAX_SIDE["bicubic"] = 16                                      # limite forcée : zone de 64 px
+        try:
+            job = self.wait(self.send("bicubic", mode="test", size=(100, 80)).json()["id"])
+            self.assertEqual(job["state"], "done", job["message"])
+            if inf.DEVICE != "cuda":
+                self.assertEqual(job["zone"], {"x": 18, "y": 8, "w": 64, "h": 64, "image": [100, 80], "full": False})
+                self.assertEqual(job["input"]["lr"], [16, 16])
+                self.assertIn("zone testée", job["notes"][0])
+            self.assertIn("psnr", job["results"][0]["metrics"])
+            job = self.wait(self.send("bicubic", size=(100, 80)).json()["id"])   # Agrandir : inchangé
+            self.assertEqual((job["zone"], job["input"]["lr"]), (None, [16, 13]))
+        finally:
+            inf.MAX_SIDE.clear(); inf.MAX_SIDE.update(old)
+
     def test_diffusion_de_l_application_identique_au_modele(self):
         from app.backend.inference import diffusion_sample
         from src.models.diffusion import DiffusionSR

@@ -99,6 +99,8 @@ function lrSize(keys) {
   if (!S.fileSize) return null;
   const maxSide = Math.min(...keys.map((k) => eng(k)?.max_side ?? 384));
   let [w, h] = S.fileSize;
+  if (S.mode === "test" && S.health?.device !== "cuda")      // sans GPU : zone centrale en pleine résolution
+    return [Math.floor(Math.min(w, maxSide * 4) / 4), Math.floor(Math.min(h, maxSide * 4) / 4)];
   if (S.mode === "test") { w = Math.floor(w / 4); h = Math.floor(h / 4); }
   const f = Math.min(1, maxSide / Math.max(w, h));
   return [Math.max(1, Math.round(w * f)), Math.max(1, Math.round(h * f))];
@@ -144,9 +146,25 @@ function progressHTML(job) {
 // ---------------------------------------------------------------- comparateur avant / après
 function labelOf(job, name) {
   if (name === "lr_view") return `Entrée (${job.input.lr.join("×")} px, pixels agrandis)`;
-  if (name === "hr") return "Original (vérité)";
+  if (name === "hr") return job.zone && !job.zone.full ? "Zone originale (vérité)" : "Original (vérité)";
   if (name === "uncertainty") return "Carte d'incertitude";
   return job.results.find((r) => r.engine === name)?.name ?? name;
+}
+// mode Tester sans GPU : la vérité est une zone découpée au centre, en pleine résolution
+const notesOf = (job) => job.notes.filter((n) => !n.startsWith("zone testée"));
+function zoneHTML(job) {
+  const z = job.zone; if (!z) return "";
+  const [W, H] = z.image, k = 96 / Math.max(W, H), pct = (a, b) => (100 * a / b).toFixed(2) + "%";
+  const slow = job.engines.reduce((a, b) => ((eng(b)?.max_side ?? 1e9) < (eng(a)?.max_side ?? 1e9) ? b : a));
+  const lim = eng(slow)?.max_side;
+  const map = `<div class="zone-map" style="width:${Math.round(W * k)}px;height:${Math.round(H * k)}px">
+    <i style="left:${pct(z.x, W)};top:${pct(z.y, H)};width:${pct(z.w, W)};height:${pct(z.h, H)}"></i></div>`;
+  if (z.full) return `<div class="zone-box">${map}<div><b>Image entière testée (${W}×${H} px)</b><br>
+    <span class="muted">Assez petite pour le processeur : rien n'a été découpé ni réduit avant le test.</span></div></div>`;
+  return `<div class="zone-box">${map}<div><b>Zone testée : ${z.w}×${z.h} px, au centre de votre image (${W}×${H} px)</b>
+    · coin haut-gauche x = ${z.x}, y = ${z.y}<br><span class="muted">Pas de GPU : ${esc(eng(slow)?.name ?? slow)} est limité à ${lim} px
+    par côté pour la petite image, donc la zone fait au plus ${lim * 4} px. Elle est découpée en <b>pleine résolution</b> (pas réduite),
+    réduite ÷4 puis reconstruite ×4 par chaque méthode, et les notes la comparent à la zone originale. Même zone pour toutes les méthodes.</span></div></div>`;
 }
 function viewer(job, left, right) {
   const box = document.createElement("div");
@@ -201,7 +219,7 @@ function renderStudio() {
       <div class="card"><button class="primary" id="go">Agrandir ×4</button><div class="estimate" id="est"></div></div>
     </div><div class="card result" id="result"></div></div>`;
   const help = { upscale: "L'image est agrandie 4 fois. Sans original plus grand, aucune note de qualité n'est possible.",
-                 test: "L'image est d'abord réduite 4 fois, puis agrandie : on compare le résultat à l'original, avec les notes PSNR, SSIM et LPIPS si disponible." };
+                 test: "L'image est d'abord réduite 4 fois, puis agrandie : on compare le résultat à l'original, avec les notes PSNR, SSIM et LPIPS si disponible. Sans GPU, on teste une zone centrale en pleine résolution si l'image est grande." };
   const refresh = () => {
     const can = S.file && eng(S.engine)?.available;
     $("#go").disabled = !can; $("#go").textContent = S.mode === "test" ? "Tester la qualité" : "Agrandir ×4";
@@ -237,7 +255,8 @@ function renderStudio() {
     result.innerHTML = `<div class="res-head"><h2 style="margin:0">${esc(res.name)}</h2><div class="chips">${chips(job, res)}</div></div>`;
     const right = res.engine, left = job.images.includes("hr") ? "hr" : "lr_view";
     result.appendChild(viewer(job, left, right));
-    if (job.notes.length) result.insertAdjacentHTML("beforeend", `<div class="notes">${job.notes.map(esc).join(" · ")}</div>`);
+    result.insertAdjacentHTML("beforeend", zoneHTML(job));
+    if (notesOf(job).length) result.insertAdjacentHTML("beforeend", `<div class="notes">${notesOf(job).map(esc).join(" · ")}</div>`);
     if (job.images.includes("uncertainty")) result.insertAdjacentHTML("beforeend", `<p class="muted small">Carte d'incertitude : plus c'est foncé, plus les 3 tirages diffèrent. Ces zones sont <b>inventées</b> par le modèle (choisissez-la à gauche ou à droite).</p>`);
   };
   const empty = () => result.innerHTML = `<div class="empty"><div><div class="ill"><i></i><i></i></div><h3>Votre résultat apparaîtra ici</h3>
@@ -260,7 +279,7 @@ function renderCompare() {
   view.innerHTML = `<div class="ws"><div>
       <div class="card"><h2><span class="step">1</span>Image</h2><div id="dz"></div></div>
       <div class="card"><h2><span class="step">2</span>Objectif</h2><div id="mode"></div>
-        <p class="muted small" style="margin:8px 0 0">« Tester » réduit puis agrandit l'image : chaque méthode reçoit une note face à l'original.</p></div>
+        <p class="muted small" style="margin:8px 0 0">« Tester » réduit puis agrandit l'image : chaque méthode reçoit une note face à l'original. Sans GPU, une grande image est testée sur une zone centrale en pleine résolution, la même pour toutes.</p></div>
       <div class="card"><h2><span class="step">3</span>Méthodes</h2><div class="engines" id="engines"></div>
         <div class="opts small muted">La diffusion utilise ${S.steps} étapes (réglage du Studio).</div></div>
       <div class="card"><button class="primary" id="go">Comparer</button><div class="estimate" id="est"></div></div>
@@ -286,7 +305,7 @@ function renderCompare() {
   const show = (job) => {
     const hasM = job.results.some((r) => r.metrics);
     result.innerHTML = `<div class="res-head"><h2 style="margin:0">${job.results.length} méthodes sur la même image</h2>
-      <div class="chips"><span class="chip">${job.input.lr.join("×")} → <b>${job.input.out.join("×")}</b> px</span></div></div><div id="vw"></div>
+      <div class="chips"><span class="chip">${job.input.lr.join("×")} → <b>${job.input.out.join("×")}</b> px</span></div></div>${zoneHTML(job)}<div id="vw"></div>
       <div class="grid-results" id="grid"></div><div id="rank" style="margin-top:16px"></div>`;
     const best = (k, dir) => hasM ? job.results.filter((r) => r.metrics?.[k] != null).reduce((a, b) => (dir * (b.metrics[k] - a.metrics[k]) > 0 ? b : a), job.results[0]).engine : null;
     const bP = best("psnr", 1), bL = best("lpips", -1), fast = job.results.reduce((a, b) => b.ms < a.ms ? b : a).engine;
@@ -312,7 +331,8 @@ function renderCompare() {
     const kg = kaggleOf(job);
     if (kg && hasM) $("#rank").insertAdjacentHTML("beforeend", `<div class="verdict small"><b>Mêmes images, mesurées sur Kaggle</b> (GPU, image entière) :
       ${job.results.filter((r) => kg[r.engine]).map((r) => `<span class="dot" style="background:${color(r.engine)};margin:0 4px 0 8px"></span>${esc(eng(r.engine)?.name ?? r.engine)} ${fr(kg[r.engine].psnr, 2)} dB · LPIPS ${fr(kg[r.engine].lpips, 3)}`).join("")}
-      ${job.notes.length ? "<br>Ici l'image a été réduite pour aller vite sur CPU : les notes peuvent différer un peu." : ""}</div>`);
+      ${job.zone && !job.zone.full ? `<br>Ici, seule la zone centrale de ${job.zone.w}×${job.zone.h} px a été testée (pas de GPU) : les notes peuvent différer de celles de l'image entière.`
+        : notesOf(job).length ? "<br>Ici l'image a été réduite pour aller vite sur CPU : les notes peuvent différer un peu." : ""}</div>`);
   };
   if (S.cmpJob) show(S.cmpJob);
   else result.innerHTML = `<div class="empty"><div><div class="ill"><i></i><i></i></div><h3>Comparer les méthodes côte à côte</h3>
