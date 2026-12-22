@@ -6,3 +6,8 @@ data/processed/
 __pycache__/
 results/checkpoints/
 .env
+checkpoints/
+*.zip
+# réglages personnels d'éditeur (PyCharm, VS Code)
+.idea/
+.vscode/
