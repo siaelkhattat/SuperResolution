@@ -5,7 +5,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const view = $("#view");
 const S = { health: null, engines: [], results: null, file: null, fileURL: null, fileSize: null, sample: false,
-            mode: "upscale", engine: "cnn", steps: 10, seed: 0, unc: false, job: null, cmpJob: null, rerender: null };
+            mode: "upscale", engine: "cnn", steps: 10, seed: 0, unc: false, job: null, cmpJob: null, rerender: null,
+            lib: null, libJobs: {}, library: null, autorun: false };
 
 // ---------------------------------------------------------------- API
 async function api(path, opts) {
@@ -54,11 +55,11 @@ function sampleBlob() {
   g.fillStyle = "#111"; g.font = "bold 15px sans-serif"; g.fillText("SuperRes ×4", 180, 222); g.font = "9px sans-serif"; g.fillText("petit texte à retrouver", 180, 234);
   return new Promise((res) => c.toBlob(res, "image/png"));
 }
-async function setFile(file, sample = false) {
+async function setFile(file, sample = false, lib = null) {
   if (!file) return;
   if (!file.type.startsWith("image/")) { toast("Ce fichier n'est pas une image.", true); return; }
   if (S.fileURL) URL.revokeObjectURL(S.fileURL);
-  S.file = file; S.sample = sample; S.fileURL = URL.createObjectURL(file);
+  S.file = file; S.sample = sample; S.lib = lib; S.fileURL = URL.createObjectURL(file);
   const im = new Image(); im.src = S.fileURL; await im.decode().catch(() => {});
   S.fileSize = [im.naturalWidth, im.naturalHeight];
 }
@@ -66,7 +67,7 @@ function dropzone(onChange) {
   const d = document.createElement("div"); d.className = "drop"; d.tabIndex = 0;
   const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.hidden = true;
   const paint = () => {
-    d.innerHTML = S.file ? `<img src="${S.fileURL}" alt="image choisie"><div class="file-meta"><span>${esc(S.sample ? "image d'exemple" : S.file.name)}</span><span>${S.fileSize ? S.fileSize.join("×") + " px" : ""} · ${fr(S.file.size / 1024, 0)} Ko</span></div><div class="small" style="margin-top:6px">Cliquer ou déposer pour changer</div>`
+    d.innerHTML = S.file ? `<img src="${S.fileURL}" alt="image choisie"><div class="file-meta"><span>${esc(S.sample ? "image d'exemple" : S.lib ? `${S.lib.set} · ${S.lib.name}` : S.file.name)}</span><span>${S.fileSize ? S.fileSize.join("×") + " px" : ""} · ${fr(S.file.size / 1024, 0)} Ko</span></div><div class="small" style="margin-top:6px">Cliquer ou déposer pour changer</div>`
       : `<div class="big">⇪</div><b>Déposez une image ici</b><div class="small">ou cliquez pour choisir (PNG, JPEG… 25 Mo max)</div>`;
     d.appendChild(inp);
   };
@@ -77,9 +78,10 @@ function dropzone(onChange) {
   d.ondrop = async (e) => { e.preventDefault(); d.classList.remove("over"); await setFile(e.dataTransfer.files[0]); paint(); onChange(); };
   paint();
   const wrap = document.createElement("div"); wrap.appendChild(d);
-  const b = document.createElement("button"); b.className = "ghost"; b.style.cssText = "margin-top:8px;width:100%"; b.textContent = "Utiliser l'image d'exemple";
-  b.onclick = async () => { await setFile(new File([await sampleBlob()], "exemple.png", { type: "image/png" }), true); paint(); onChange(); };
-  wrap.appendChild(b);
+  const row = document.createElement("div"); row.className = "drop-actions";
+  row.innerHTML = `<a class="ghost" href="#/bibliotheque">Bibliothèque</a><button class="ghost" type="button">Image d'exemple</button>`;
+  row.querySelector("button").onclick = async () => { await setFile(new File([await sampleBlob()], "exemple.png", { type: "image/png" }), true); paint(); onChange(); };
+  wrap.appendChild(row);
   return wrap;
 }
 function segCtl(options, value, onChange, cls = "full") {
@@ -122,6 +124,7 @@ async function launch(keys, onUpdate, extra = {}) {
   fd.append("engines", keys.join(",")); fd.append("mode", extra.mode ?? S.mode);
   fd.append("steps", S.steps); fd.append("seed", S.seed); fd.append("uncertainty", String(!!extra.unc));
   let job = await api("/api/jobs", { method: "POST", body: fd });
+  if (S.lib) S.libJobs[job.id] = S.lib;
   onUpdate(job);
   while (job.state === "queued" || job.state === "running") {
     await new Promise((r) => setTimeout(r, 350));
@@ -183,6 +186,8 @@ function chips(job, res) {
     out.push(`<span class="chip">PSNR <b>${fr(res.metrics.psnr, 2)} dB</b></span>`, `<span class="chip">SSIM <b>${fr(res.metrics.ssim, 3)}</b></span>`);
     if (res.metrics.lpips != null) out.push(`<span class="chip">LPIPS <b>${fr(res.metrics.lpips, 3)}</b></span>`);
   }
+  const k = kaggleOf(job)?.[res.engine];
+  if (k && res.metrics) out.push(`<span class="chip ref" title="Mesuré sur Kaggle (GPU T4, image entière, mêmes modèles)">Kaggle : <b>${fr(k.psnr, 2)} dB</b> · LPIPS ${fr(k.lpips, 3)}</span>`);
   if (job.uncertainty != null && res.engine === "diffusion") out.push(`<span class="chip">Incertitude moyenne <b>${fr(job.uncertainty, 4)}</b></span>`);
   return out.join("");
 }
@@ -238,6 +243,7 @@ function renderStudio() {
   const empty = () => result.innerHTML = `<div class="empty"><div><div class="ill"><i></i><i></i></div><h3>Votre résultat apparaîtra ici</h3>
     <div>Choisissez une image, un objectif et une méthode, puis lancez le calcul.<br>Le curseur avant / après permet de juger le gain.</div></div></div>`;
   if (S.job && S.job.state === "done") showJob(S.job); else empty();
+  if (S.autorun) { S.autorun = false; if (!$("#go").disabled) setTimeout(() => $("#go").click(), 50); }
   $("#go").onclick = async () => {
     $("#go").disabled = true;
     try {
@@ -302,11 +308,16 @@ function renderCompare() {
       ${head.includes("LPIPS ↓") ? `<td>${cell(fr(r.metrics?.lpips, 3), r.engine === bL)}</td>` : ""}</tr>`).join("") + `</tbody></table>
       <p class="muted small">En vert : le meilleur de chaque colonne. Clic sur une vignette : image de droite · Maj + clic : image de gauche.
       ${hasM && !head.includes("LPIPS ↓") ? "LPIPS absent : installer le paquet <code>lpips</code> pour l'obtenir." : ""}
-      Une seule image ne prouve rien : les moyennes sur 100 images sont dans <a href="#/analyses">Analyses</a>.</p>`;
+      Une seule image ne prouve rien : les moyennes sur les 69 images de test sont dans <a href="#/analyses">Analyses</a>.</p>`;
+    const kg = kaggleOf(job);
+    if (kg && hasM) $("#rank").insertAdjacentHTML("beforeend", `<div class="verdict small"><b>Mêmes images, mesurées sur Kaggle</b> (GPU, image entière) :
+      ${job.results.filter((r) => kg[r.engine]).map((r) => `<span class="dot" style="background:${color(r.engine)};margin:0 4px 0 8px"></span>${esc(eng(r.engine)?.name ?? r.engine)} ${fr(kg[r.engine].psnr, 2)} dB · LPIPS ${fr(kg[r.engine].lpips, 3)}`).join("")}
+      ${job.notes.length ? "<br>Ici l'image a été réduite pour aller vite sur CPU : les notes peuvent différer un peu." : ""}</div>`);
   };
   if (S.cmpJob) show(S.cmpJob);
   else result.innerHTML = `<div class="empty"><div><div class="ill"><i></i><i></i></div><h3>Comparer les méthodes côte à côte</h3>
     <div>Toutes les méthodes cochées traitent la même image.<br>Vous obtenez un classement, des notes et un curseur avant / après.</div></div></div>`;
+  if (S.autorun) { S.autorun = false; if (!$("#go").disabled) setTimeout(() => $("#go").click(), 50); }
   $("#go").onclick = async () => {
     $("#go").disabled = true;
     try {
@@ -400,8 +411,126 @@ function renderAbout() {
     <p class="muted small">Serveur : ${esc(S.health?.env ?? "?")} · ${S.health?.device === "cuda" ? "GPU" : "CPU"} · Python ${esc(S.health?.python ?? "?")} · PyTorch ${esc(S.health?.torch ?? "?")}</p></div>`;
 }
 
+// ================================================================ bibliothèque d'images de test
+function kaggleOf(job) {
+  const ref = S.libJobs[job.id]; if (!ref || !S.library) return null;
+  return S.library.sets.find((s) => s.name === ref.set)?.images.find((i) => i.name === ref.name)?.kaggle ?? null;
+}
+async function loadLibrary(force = false) {
+  if (!S.library || force) S.library = await api("/api/library");
+  return S.library;
+}
+async function useLibraryImage(set, name, target) {
+  const blob = await (await fetch(`/api/library/${set}/${encodeURIComponent(name)}`)).blob();
+  await setFile(new File([blob], name, { type: blob.type || "image/png" }), false, { set, name });
+  S.mode = "test"; S.autorun = true;
+  location.hash = target;
+}
+function miniBars(kg, metric) {
+  if (!kg) return `<div class="muted small">Pas de score Kaggle pour cette image.</div>`;
+  const keys = ["bicubic", "cnn", "gan", "diffusion"].filter((k) => kg[k]);
+  const vals = keys.map((k) => kg[k][metric]), lo = Math.min(...vals), hi = Math.max(...vals);
+  const dir = metric === "lpips" ? -1 : 1, best = keys[vals.indexOf(dir > 0 ? hi : lo)];
+  return `<div class="mini">${keys.map((k, i) => {
+    const w = hi === lo ? 100 : 18 + 82 * (dir > 0 ? (vals[i] - lo) / (hi - lo) : (hi - vals[i]) / (hi - lo));
+    return `<div class="mini-r"><span>${esc(eng(k)?.name.split(" ")[0] ?? k)}</span><i style="width:${w}%;background:${color(k)}"></i>
+      <b class="${k === best ? "best" : ""}">${metric === "psnr" ? fr(vals[i], 2) : fr(vals[i], 3)}</b></div>`; }).join("")}</div>`;
+}
+async function renderLibrary() {
+  view.innerHTML = `<div class="card"><div class="muted">Chargement…</div></div>`;
+  let lib; try { lib = await loadLibrary(true); } catch (e) { view.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+  if (!location.hash.startsWith("#/bibliotheque")) return;
+  const ready = lib.sets.some((s) => s.downloaded), dl = lib.download;
+  const intro = `<div class="card lib-intro"><div>
+      <h2>D'où viennent les images de test ?</h2>
+      <p>En super-résolution, tout le monde teste sur les mêmes petites collections d'images pour pouvoir comparer les résultats entre articles.
+      <b>Set5</b> (5 images) et <b>Set14</b> (14 images) sont les deux plus connues. Vos modèles ne les ont <b>jamais vues</b> pendant l'entraînement
+      (fait sur 300 images DIV2K) : c'est donc un vrai test. Pour chaque image, vous voyez les scores mesurés sur Kaggle, et vous pouvez la refaire ici en un clic.</p>
+      <p class="muted small" style="margin:0">Vos propres photos marchent aussi : déposez-les dans le <a href="#/studio">Studio</a>. Rangement : <code>${esc(lib.folder)}</code> (jamais versionné).</p></div>
+      <div class="lib-dl">${ready ? `<span class="state ok">${lib.sets.reduce((n, s) => n + s.images.length, 0)} images prêtes</span>`
+        : dl.state === "running" ? `<div class="bar"><div class="indet"></div></div><div class="small muted">${esc(dl.message)}</div>`
+        : `<button class="primary" id="dl">Télécharger Set5 et Set14</button><div class="small muted" style="margin-top:6px">19 images, quelques Mo, une seule fois</div>
+           ${dl.state === "error" ? `<div class="notes">${esc(dl.message)}</div>` : ""}`}</div></div>`;
+  let metric = "psnr";
+  const body = () => lib.sets.filter((s) => s.downloaded).map((s) => `<div class="lib-set"><div class="lib-head"><h2>${s.name}</h2><span class="muted small">${esc(s.description)}</span></div>
+    <div class="lib-grid">${s.images.map((im) => `<div class="card lib-card">
+      <div class="lib-img"><img src="/api/library/${s.name}/${encodeURIComponent(im.name)}?thumb=true" alt="${esc(im.name)}" loading="lazy"><span class="lib-size">${im.size.join("×")}</span></div>
+      <div class="lib-name">${esc(im.name.replace(/\.\w+$/, ""))}</div>
+      <div class="chart-title">Kaggle · ${metric === "psnr" ? "PSNR (dB) ↑" : "LPIPS ↓"}</div>${miniBars(im.kaggle, metric)}
+      <div class="lib-actions"><button class="ghost" data-a="#/studio" data-s="${s.name}" data-n="${esc(im.name)}">Tester</button>
+        <button class="primary sm" data-a="#/comparer" data-s="${s.name}" data-n="${esc(im.name)}">Comparer les 4</button></div></div>`).join("")}</div></div>`).join("");
+  const paint = () => {
+    view.innerHTML = intro + (ready ? `<div class="controls" id="lib-ctl" style="margin-top:16px"></div><div id="lib-body">${body()}</div>` : "");
+    if (ready) {
+      $("#lib-ctl").appendChild(segCtl([["psnr", "Barres : PSNR (fidélité)"], ["lpips", "Barres : LPIPS (réalisme)"]], metric, (v) => { metric = v; $("#lib-body").innerHTML = body(); bind(); }, ""));
+      bind();
+    }
+    const b = $("#dl"); if (b) b.onclick = async () => { await api("/api/library/download", { method: "POST" }); renderLibrary(); };
+  };
+  const bind = () => view.querySelectorAll(".lib-actions button").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try { await useLibraryImage(b.dataset.s, b.dataset.n, b.dataset.a); } catch (e) { toast(e.message, true); b.disabled = false; }
+  });
+  paint();
+  if (dl.state === "running") setTimeout(() => { if (location.hash.startsWith("#/bibliotheque")) renderLibrary(); }, 1500);
+  else if (dl.state === "done" && !ready) toast("Téléchargement terminé, mais aucune image trouvée.", true);
+}
+
+// ================================================================ écran Accueil
+async function heroCanvases(box) {
+  let src = null, label = "image d'exemple";
+  try {
+    const lib = await loadLibrary(); const pick = lib.sets.flatMap((s) => s.images.map((i) => [s.name, i]))
+      .find(([, i]) => /butterfly|comic|baboon|bird/.test(i.name)) || lib.sets.flatMap((s) => s.images.map((i) => [s.name, i]))[0];
+    if (pick) { src = `/api/library/${pick[0]}/${encodeURIComponent(pick[1].name)}`; label = `${pick[0]} · ${pick[1].name.replace(/\.\w+$/, "")}`; }
+  } catch { /* pas de bibliothèque */ }
+  const img = new Image(); img.src = src ?? URL.createObjectURL(await sampleBlob()); await img.decode();
+  const side = Math.min(img.naturalWidth, img.naturalHeight), sx = (img.naturalWidth - side) / 2, sy = (img.naturalHeight - side) / 2;
+  const hr = document.createElement("canvas"); hr.width = hr.height = 480; hr.getContext("2d").drawImage(img, sx, sy, side, side, 0, 0, 480, 480);
+  const lr = document.createElement("canvas"); lr.width = lr.height = 120;
+  const g = lr.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(hr, 0, 0, 120, 120);
+  lr.className = "lo"; hr.className = "hi";
+  box.prepend(lr, hr); box.querySelector(".hero-src").textContent = label;
+}
+function renderHome() {
+  const n = S.engines.filter((e) => e.available).length, gpu = S.health?.device === "cuda";
+  view.innerHTML = `<section class="hero">
+      <div class="hero-txt"><div class="eyebrow">Super-résolution ×4 · modèles légers</div>
+        <h2>Agrandir une image 4 fois,<br>et voir ce que l'IA <span class="grad">invente</span>.</h2>
+        <p>Quatre méthodes, du simple calcul à la diffusion. Comparez leur fidélité, leur réalisme et leur temps de calcul sur vos propres images,
+        avec les vrais modèles entraînés du projet.</p>
+        <div class="hero-cta"><a class="primary inline" href="#/bibliotheque">Essayer sur une image de test</a><a class="ghost big" href="#/studio">Déposer ma photo</a></div></div>
+      <div class="hero-cmp"><div class="hero-line"></div><span class="tag l">Entrée (16× moins de pixels)</span><span class="tag r2">Original</span><span class="hero-src"></span></div>
+    </section>
+    <div class="steps3">
+      <div class="card"><span class="num">1</span><h3>Choisir une image</h3><p>Une image de test (Set5, Set14) ou votre photo.</p></div>
+      <div class="card"><span class="num">2</span><h3>Choisir la méthode</h3><p>Bicubique, CNN, GAN ou diffusion, ou les quatre à la fois.</p></div>
+      <div class="card"><span class="num">3</span><h3>Comparer</h3><p>Curseur avant / après, loupe, notes PSNR / SSIM, et carte des zones inventées.</p></div>
+    </div>
+    <h2 class="sec">Les quatre méthodes</h2>
+    <div class="m4">${S.engines.map((e) => `<a class="card m-card" href="#/modeles" style="--c:${color(e.key)}">
+      <div class="m-top"><span class="dot" style="background:${color(e.key)}"></span><b>${esc(e.name)}</b><span class="state ${e.available ? "ok" : "off"}">${e.available ? "prêt" : "absent"}</span></div>
+      <div class="muted small">${esc(e.tagline)}</div>
+      ${e.stats ? `<div class="m-nums"><div><b>${fr(e.stats.psnr, 2)}</b><span>PSNR dB ↑</span></div><div><b>${fr(e.stats.lpips, 3)}</b><span>LPIPS ↓</span></div>
+        <div><b>${msFmt(gpu ? e.stats.gpu_ms_256 : e.stats.cpu_ms_64)}</b><span>${gpu ? "GPU 256²" : "CPU 64²"}</span></div></div>` : ""}</a>`).join("")}</div>
+    <div class="g2" style="margin-top:16px">
+      <div class="card"><h2>État de l'application</h2><div class="checks">
+        <div class="${S.health ? "ok" : "ko"}">Serveur local en marche (${gpu ? "GPU" : "CPU"})</div>
+        <div class="${n === S.engines.length ? "ok" : "ko"}">Modèles prêts : ${n}/${S.engines.length}${n < S.engines.length ? ` · copier les .pth dans <code>${esc(S.health?.checkpoints ?? "checkpoints/")}</code>` : ""}</div>
+        <div id="lib-state" class="ko">Bibliothèque d'images…</div></div></div>
+      <div class="card"><h2>Le résultat clé du projet</h2><p class="muted" style="margin:0 0 10px">Aucune méthode ne gagne partout : le CNN est le plus <b>fidèle</b>,
+        la diffusion la plus <b>réaliste</b> mais environ 90 fois plus lente. Le GAN est un compromis rapide.</p><a href="#/analyses">Voir toutes les analyses →</a></div>
+    </div>`;
+  heroCanvases($(".hero-cmp")).catch(() => {});
+  loadLibrary(true).then((lib) => {
+    const c = lib.sets.reduce((k, s) => k + s.images.length, 0), el = $("#lib-state"); if (!el) return;
+    el.className = c ? "ok" : "ko"; el.innerHTML = c ? `Bibliothèque : ${c} images de test` : `Bibliothèque vide · <a href="#/bibliotheque">télécharger Set5 et Set14</a>`;
+  }).catch(() => {});
+}
+
 // ---------------------------------------------------------------- navigation
 const ROUTES = {
+  accueil: ["Accueil", "Bienvenue", renderHome], bibliotheque: ["Bibliothèque", "Images de test", renderLibrary],
   studio: ["Studio", "Agrandir une image", renderStudio], comparer: ["Comparer", "Toutes les méthodes sur la même image", renderCompare],
   analyses: ["Analyses", "Résultats de l'évaluation", renderAnalyses], modeles: ["Modèles", "Les 4 méthodes", renderModels],
   historique: ["Historique", "Calculs récents", renderHistory], apropos: ["À propos", "Le projet en bref", renderAbout],
@@ -409,7 +538,7 @@ const ROUTES = {
 function route() {
   hideTip(); S.rerender = null;
   const key = (location.hash.match(/^#\/(\w+)/) || [])[1];
-  const r = ROUTES[key] ? key : "studio";
+  const r = ROUTES[key] ? key : "accueil";
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === r));
   $("#crumb").textContent = "SuperRes Studio · " + ROUTES[r][0]; $("#title").textContent = ROUTES[r][1];
   document.title = ROUTES[r][0] + " · SuperRes Studio";

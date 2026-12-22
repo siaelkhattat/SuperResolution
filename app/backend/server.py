@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 
 from app.backend import inference as inf
-from app.backend import results
+from app.backend import library, results
 from src.utils.env import ckpt_dir, detect_env
 
 FRONT = Path(__file__).resolve().parents[1] / "frontend"
@@ -41,7 +41,7 @@ def img_png(img):
 # ------------------------------------------------------------------ informations
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "device": inf.DEVICE, "env": detect_env(), "torch": torch.__version__.split("+")[0],
+    return {"app": "SuperRes Studio", "status": "ok", "device": inf.DEVICE, "env": detect_env(), "torch": torch.__version__.split("+")[0],
             "python": platform.python_version(), "checkpoints": str(ckpt_dir()),
             "engines_available": [e["key"] for e in inf.status() if e["available"]]}
 
@@ -63,6 +63,27 @@ def figure(kind: str, name: str):
     path = (base / name).resolve() if base else None
     if not path or path.parent != base.resolve() or not path.exists() or path.suffix != ".png":
         raise HTTPException(404, "figure introuvable")
+    return FileResponse(path)
+
+
+# ------------------------------------------------------------------ bibliothèque d'images de test
+@app.get("/api/library")
+def get_library():
+    return library.listing()
+
+
+@app.post("/api/library/download")
+def download_library():
+    return library.start_download()
+
+
+@app.get("/api/library/{set_name}/{image}")
+def library_image(set_name: str, image: str, thumb: bool = False):
+    path = library.find(set_name, image)
+    if not path:
+        raise HTTPException(404, "image introuvable dans la bibliothèque")
+    if thumb:
+        return Response(library.thumb(str(path), path.stat().st_mtime), media_type="image/jpeg")
     return FileResponse(path)
 
 
