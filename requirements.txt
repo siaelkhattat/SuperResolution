@@ -1,12 +1,14 @@
-torch
-torchvision
-numpy
-pillow
-scikit-image
-lpips
-pyyaml
-tqdm
-pandas
-matplotlib
-huggingface_hub
-gradio
+# Versions minimales (>=) plutôt que figées (==) : Colab et Kaggle ont déjà torch
+# installé avec la bonne version CUDA ; le figer forcerait une réinstallation lourde.
+torch>=2.0
+torchvision>=0.15        # VGG19_Weights (perte perceptuelle du GAN)
+numpy>=1.24
+pillow>=9.0
+scipy>=1.10              # flou gaussien de src/eval/hallucinations.py
+scikit-image>=0.20       # SSIM
+lpips>=0.1.4
+pyyaml>=6.0
+tqdm>=4.64
+pandas>=2.0
+matplotlib>=3.7
+huggingface_hub>=0.20    # téléchargement de Set5 / Set14
