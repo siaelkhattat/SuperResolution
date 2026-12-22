@@ -161,31 +161,39 @@ Le code choisit tout seul ses dossiers selon l'endroit où il tourne : Colab, Ka
 pip install -r requirements.txt
 python -m src.eval.plots      # graphiques  -> results/figures/chart_*.png
 python -m src.eval.stats      # statistiques -> results/tables/stats_*
-python -m unittest discover -s tests -v   # 15 petits tests, sans données ni GPU (~10 s)
+python -m unittest discover -s tests -v   # 16 petits tests, sans données ni GPU (~10 s)
 ```
 
 ## Application SuperRes Studio
 
-Le dossier [`app/`](app/) contient une vraie application, qui tourne sur votre PC :
+Le dossier [`app/`](app/) contient une vraie application, qui tourne sur votre PC dans sa propre fenêtre :
 - un **serveur** ([FastAPI](https://fastapi.tiangolo.com/)) qui charge les modèles entraînés (`.pth`) avec PyTorch
   et agrandit les images envoyées ;
-- une **interface** web (HTML, CSS et JavaScript, sans bibliothèque) avec six écrans :
+- une **interface** (HTML, CSS et JavaScript, sans bibliothèque) avec huit écrans :
+  - **Accueil** : présentation, état des modèles et des images ;
   - **Studio** : déposer une image, choisir la méthode, puis comparer avant / après avec un curseur
     et une loupe, et télécharger le résultat. Le mode « Tester la qualité » réduit l'image puis
     l'agrandit pour noter le résultat (PSNR, SSIM). Pour la diffusion : nombre d'étapes, graine, et
     une carte d'incertitude qui montre où le modèle invente des détails ;
   - **Comparer** : toutes les méthodes sur la même image, avec un classement ;
+  - **Bibliothèque** : les images de test Set5 et Set14 (téléchargées en un clic, quelques Mo, dans
+    `data/raw/`), avec pour chacune les scores mesurés sur Kaggle ; un clic la teste dans l'application ;
   - **Analyses** : tableau de bord interactif des résultats (fidélité / réalisme, temps de calcul,
     comparaison image par image avec bootstrap, étapes de la diffusion, entraînement, zooms) ;
   - **Modèles**, **Historique** et **À propos**.
 
 ```
 python -m pip install -r requirements.txt -r requirements-demo.txt
-python -m app                 # ouvre http://127.0.0.1:8000 dans le navigateur (Ctrl + C pour arrêter)
+python -m app                 # ouvre la fenêtre SuperRes Studio ; la fermer arrête le serveur
+python -m app --raccourci     # une fois : crée l'icône « SuperRes Studio » sur le bureau (Windows)
 ```
+
+La fenêtre utilise Edge ou Chrome en mode application (déjà présents sur Windows) ; sinon l'application
+s'ouvre dans le navigateur. `--navigateur` force l'ouverture dans un onglet.
 
 Les `.pth` sont lus dans `checkpoints/` (`edsr_lite_best.pth`, `edsr_gan_best.pth`, `diffusion_best.pth`,
 à télécharger depuis l'onglet *Output* du notebook Kaggle). Une méthode dont le fichier manque est
 signalée « indisponible » ; le bicubique et les Analyses marchent toujours. Sur un PC sans GPU, la taille
-d'entrée est limitée (diffusion : 96 px de côté) pour garder un temps de quelques secondes. La
-documentation de l'API est sur http://127.0.0.1:8000/docs.
+d'entrée est limitée (diffusion : 96 px de côté) pour garder un temps de quelques secondes. Vérification :
+le bicubique refait dans l'application sur une image de Set5 redonne exactement le score de Kaggle.
+La documentation de l'API est dans la fenêtre, bouton « API ».

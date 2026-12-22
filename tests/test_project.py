@@ -170,6 +170,22 @@ class TestApp(unittest.TestCase):
             time.sleep(0.05)
         self.fail("travail trop long")
 
+    def test_bibliotheque(self):
+        lib = self.c.get("/api/library").json()
+        self.assertEqual([s["name"] for s in lib["sets"]], ["Set5", "Set14"])
+        self.assertFalse(any(s["downloaded"] for s in lib["sets"]))             # dossier vide
+        d = Path(self.tmp) / "data" / "raw" / "Set5"; d.mkdir(parents=True)
+        Image.new("RGB", (64, 48), (200, 80, 40)).save(d / "baby.png")
+        s5 = self.c.get("/api/library").json()["sets"][0]
+        self.assertTrue(s5["downloaded"])
+        self.assertEqual(s5["images"][0]["size"], [64, 48])
+        self.assertIn("cnn", s5["images"][0]["kaggle"])                          # scores Kaggle de baby.png
+        r = self.c.get("/api/library/Set5/baby.png?thumb=true")
+        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/jpeg"))
+        self.assertEqual(Image.open(io.BytesIO(self.c.get("/api/library/Set5/baby.png").content)).size, (64, 48))
+        self.assertEqual(self.c.get("/api/library/Set5/absente.png").status_code, 404)
+        self.assertEqual(self.c.get("/api/library/Autre/baby.png").status_code, 404)
+
     def test_pages_et_resultats(self):
         self.assertEqual(self.c.get("/").status_code, 200)
         self.assertEqual(self.c.get("/analyses").status_code, 200)          # page unique
