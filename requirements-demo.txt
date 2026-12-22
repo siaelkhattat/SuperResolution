@@ -1,0 +1,7 @@
+# Application SuperRes Studio (serveur local + interface), en plus de requirements.txt :
+#   python -m pip install -r requirements-demo.txt
+#   python -m app
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9   # lecture des images envoyées par l'interface
+httpx>=0.27               # seulement pour les tests de l'application

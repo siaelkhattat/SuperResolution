@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SuperRes Studio</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23257de0'/><path d='M8 8h6v6H8zM18 8h6v6h-6zM8 18h6v6H8z' fill='white' opacity='.55'/><path d='M18 18h2v2h-2zm4 0h2v2h-2zm-4 4h2v2h-2zm4 4h2v-2h-2z' fill='white'/></svg>">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="viz-root shell">
+  <aside class="sidebar">
+    <a class="logo" href="#/studio"><span class="logo-mark"></span><span><b>SuperRes</b> Studio</span></a>
+    <nav id="nav">
+      <a href="#/studio" data-view="studio"><svg viewBox="0 0 24 24"><path d="M4 16l4-4 4 4 4-6 4 6v4H4z"/><circle cx="8" cy="7" r="2"/></svg>Studio</a>
+      <a href="#/comparer" data-view="comparer"><svg viewBox="0 0 24 24"><path d="M3 4h8v16H3zM13 4h8v16h-8z"/></svg>Comparer</a>
+      <a href="#/analyses" data-view="analyses"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Analyses</a>
+      <a href="#/modeles" data-view="modeles"><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5M12 12v10M12 12L3 7"/></svg>Modèles</a>
+      <a href="#/historique" data-view="historique"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>Historique<span class="badge" id="hist-count"></span></a>
+      <a href="#/apropos" data-view="apropos"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>À propos</a>
+    </nav>
+    <div class="status-card" id="status-card">
+      <div class="st-row"><span class="pill wait">…</span> connexion au serveur</div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div><div class="crumb" id="crumb">SuperRes Studio</div><h1 id="title"></h1></div>
+      <div class="top-actions">
+        <a class="ghost" href="/docs" target="_blank" rel="noopener">API</a>
+        <button class="ghost icon" id="theme-toggle" aria-label="Changer de thème">◐</button>
+      </div>
+    </header>
+    <div id="view" class="view"></div>
+  </div>
+  <div id="tooltip" class="tooltip" role="status" aria-live="polite"></div>
+  <div id="toasts" class="toasts"></div>
+  <div id="lightbox" class="lightbox" hidden><img alt=""></div>
+</div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
