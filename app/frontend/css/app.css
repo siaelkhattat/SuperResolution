@@ -128,6 +128,10 @@ select, input[type=number] { background: var(--surface-1); border: 1px solid var
 .chip { background: var(--surface-2); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .chip b { font-weight: 650; }
 .notes { font-size: 12.5px; color: var(--warn); margin-top: 8px; }
+.zone-box { display: flex; gap: 14px; align-items: center; margin-top: 10px; padding: 12px 14px; border-radius: 10px;
+  background: var(--accent-soft); font-size: 13px; line-height: 1.5; }
+.zone-map { position: relative; flex: none; border: 1px solid var(--text-muted); border-radius: 3px; background: var(--surface-2); }
+.zone-map i { position: absolute; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); box-sizing: border-box; }
 
 .compare { position: relative; width: 100%; aspect-ratio: var(--ar, 1); max-height: 70vh; background: repeating-conic-gradient(var(--surface-2) 0 25%, var(--surface-3) 0 50%) 0 0 / 20px 20px; border-radius: 10px; overflow: hidden; user-select: none; touch-action: none; cursor: ew-resize; }
 .compare img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; transition: transform .05s; }
