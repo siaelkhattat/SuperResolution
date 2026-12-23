@@ -305,7 +305,8 @@ function renderCompare() {
   const show = (job) => {
     const hasM = job.results.some((r) => r.metrics);
     result.innerHTML = `<div class="res-head"><h2 style="margin:0">${job.results.length} méthodes sur la même image</h2>
-      <div class="chips"><span class="chip">${job.input.lr.join("×")} → <b>${job.input.out.join("×")}</b> px</span></div></div>${zoneHTML(job)}<div id="vw"></div>
+      <div class="chips"><span class="chip">${job.input.lr.join("×")} → <b>${job.input.out.join("×")}</b> px</span></div></div>${zoneHTML(job)}
+      ${notesOf(job).length ? `<div class="notes">${notesOf(job).map(esc).join(" · ")}</div>` : ""}<div id="vw"></div>
       <div class="grid-results" id="grid"></div><div id="rank" style="margin-top:16px"></div>`;
     const best = (k, dir) => hasM ? job.results.filter((r) => r.metrics?.[k] != null).reduce((a, b) => (dir * (b.metrics[k] - a.metrics[k]) > 0 ? b : a), job.results[0]).engine : null;
     const bP = best("psnr", 1), bL = best("lpips", -1), fast = job.results.reduce((a, b) => b.ms < a.ms ? b : a).engine;

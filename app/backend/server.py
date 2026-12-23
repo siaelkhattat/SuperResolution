@@ -105,6 +105,9 @@ def _process(job, img, keys, mode, steps, seed, want_unc):
                                         f"à {max_side} px par côté pour la petite image")
             elif max(img.size) > max_side * 4:
                 job["notes"].append(f"image réduite à {hr.width}×{hr.height} pour rester rapide sur {inf.DEVICE.upper()}")
+            if min(lr.size) < 48:                      # trop peu d'information : les notes ne sont pas représentatives
+                job["notes"].append(f"image trop petite pour un test représentatif : les méthodes ne reçoivent que "
+                                    f"{lr.width}×{lr.height} px. Utilisez une image d'au moins 192 px de côté (idéalement 384 px ou plus)")
         else:
             lr, reduced = inf.fit(img, max_side)
             hr = None

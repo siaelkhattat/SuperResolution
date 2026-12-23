@@ -211,6 +211,7 @@ class TestApp(unittest.TestCase):
         self.assertEqual(out.size, (160, 112))
         job = self.wait(self.send("bicubic", mode="test").json()["id"])
         self.assertIn("psnr", job["results"][0]["metrics"])
+        self.assertTrue(any("trop petite" in n for n in job["notes"]))      # 40×28 -> 10×7 px : avertissement
         self.assertIn("hr", job["images"])
 
     def test_zone_de_test_sans_gpu(self):

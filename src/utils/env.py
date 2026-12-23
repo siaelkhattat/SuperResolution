@@ -12,9 +12,12 @@ DRIVE_MOUNT = Path("/content/drive/MyDrive")
 
 def detect_env():
     """Renvoie "kaggle", "colab" ou "local"."""
-    if os.environ.get("KAGGLE_KERNEL_RUN_TYPE") or Path("/kaggle/working").is_dir():
+    # Sous Windows, "/kaggle/working" devient C:\kaggle\working : un dossier vide suffirait
+    # à faire croire qu'on est sur Kaggle. Kaggle et Colab tournent sous Linux.
+    linux = os.name != "nt"
+    if os.environ.get("KAGGLE_KERNEL_RUN_TYPE") or (linux and Path("/kaggle/working").is_dir()):
         return "kaggle"
-    if os.environ.get("COLAB_RELEASE_TAG") or Path("/content/sample_data").is_dir() or DRIVE_MOUNT.is_dir():
+    if os.environ.get("COLAB_RELEASE_TAG") or (linux and (Path("/content/sample_data").is_dir() or DRIVE_MOUNT.is_dir())):
         return "colab"
     return "local"
 
